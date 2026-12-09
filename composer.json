@@ -2,7 +2,7 @@
     "name": "hryvinskyi/magento2-email-guard",
     "description": "Keeps the mail of a test or staging store away from real people: sends every email to mailboxes of your own, or only to the domains and addresses you allow",
     "type": "magento2-module",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "license": "MIT",
     "authors": [
         {
@@ -20,6 +20,10 @@
         "magento/module-config": "*",
         "magento/module-store": "*",
         "symfony/mime": "^6.4 || ^7.4"
+    },
+    "suggest": {
+        "hryvinskyi/magento2-email-diagnostics": "Sends a test email from the admin and says when the guard held it back or sent it to another address",
+        "hryvinskyi/magento2-module-email-logger": "Logs every email with its content, and shows which ones the guard held back and where it sent the others"
     },
     "autoload": {
         "files": [

@@ -89,7 +89,8 @@ A locked setting cannot be changed in the admin. To take a lock off, delete the 
 ## What other modules see
 The guard leaves a note on each mail it changes or holds, through `hryvinskyi/magento2-email-transport`'s delivery
 notes: a **held** note with the reason when it does not send a mail, and a **redirected** note with the addresses the
-mail went to when it changed the recipients. A module that reports on mail reads the notes; the guard names none of them.
+mail went to when it changed the recipients. A module that reports on mail reads the notes; the guard depends on none of
+them.
 
 The guard is a plugin on `Magento\Framework\Mail\TransportInterface::sendMessage()` with sort order `-1000`. A plugin
 sorted at a lower order runs outside it and sees the mail as its sender built it; the transport and the plugins sorted
