@@ -1,0 +1,32 @@
+{
+    "name": "hryvinskyi/magento2-email-guard",
+    "description": "Keeps the mail of a test or staging store away from real people: sends every email to mailboxes of your own, or only to the domains and addresses you allow",
+    "type": "magento2-module",
+    "version": "1.0.0",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Volodymyr Hryvinskyi",
+            "email": "volodymyr@hryvinskyi.com"
+        }
+    ],
+    "require": {
+        "php": "~8.3.0||~8.4.0||~8.5.0",
+        "hryvinskyi/magento2-base": "^2.3 || ^3.0",
+        "hryvinskyi/magento2-email-transport": "^1.0",
+        "magento/framework": ">=103.0.8",
+        "magento/module-admin-notification": "*",
+        "magento/module-backend": "*",
+        "magento/module-config": "*",
+        "magento/module-store": "*",
+        "symfony/mime": "^6.4 || ^7.4"
+    },
+    "autoload": {
+        "files": [
+            "registration.php"
+        ],
+        "psr-4": {
+            "Hryvinskyi\\EmailGuard\\": ""
+        }
+    }
+}

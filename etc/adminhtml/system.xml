@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright (c) 2026. Volodymyr Hryvinskyi. All rights reserved.
+ * Author: Volodymyr Hryvinskyi <volodymyr@hryvinskyi.com>
+ * GitHub: https://github.com/hryvinskyi
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <section id="email_guard" translate="label" sortOrder="120" showInDefault="1">
+            <label>Email Guard</label>
+            <tab>hryvinskyi</tab>
+            <resource>Hryvinskyi_EmailGuard::config</resource>
+
+            <group id="general" translate="label comment" type="text" sortOrder="10" showInDefault="1">
+                <label>General</label>
+                <comment>Keeps the mail of a test or staging store away from real people. Lock these settings per environment with bin/magento config:set --lock-env, so a database copied from production does not switch the guard off.</comment>
+                <field id="mode" translate="label comment" type="select" sortOrder="10" showInDefault="1">
+                    <label>Mode</label>
+                    <source_model>Hryvinskyi\EmailGuard\Model\Config\Source\Mode</source_model>
+                    <comment>While the guard is on, every admin page says so.</comment>
+                </field>
+                <field id="redirect_to" translate="label comment" type="text" sortOrder="20" showInDefault="1">
+                    <label>Send All Mail To</label>
+                    <validate>validate-emails</validate>
+                    <comment>One or more addresses, separated by commas. Mail goes only to them, with the original recipients in the X-Original-To header. Use mailboxes your team controls.</comment>
+                    <depends>
+                        <field id="mode">redirect</field>
+                    </depends>
+                </field>
+                <field id="allowed" translate="label comment" type="textarea" sortOrder="30" showInDefault="1">
+                    <label>Allowed Domains and Addresses</label>
+                    <comment>One domain (example.com) or address (jane@example.com) per line. Other recipients are removed; a mail with no allowed recipient is not sent. A domain does not allow its subdomains.</comment>
+                    <depends>
+                        <field id="mode">allowlist</field>
+                    </depends>
+                </field>
+                <field id="subject_prefix" translate="label comment" type="text" sortOrder="40" showInDefault="1">
+                    <label>Subject Prefix</label>
+                    <comment>Put before the subject of every guarded mail, for example [STAGING]. Leave empty for none.</comment>
+                    <depends>
+                        <field id="mode" separator=",">redirect,allowlist</field>
+                    </depends>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>
