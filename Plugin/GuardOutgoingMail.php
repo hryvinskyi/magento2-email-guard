@@ -12,10 +12,10 @@ namespace Hryvinskyi\EmailGuard\Plugin;
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryOutcome;
 use Hryvinskyi\EmailTransport\Api\DeliveryNoteFactoryInterface;
 use Hryvinskyi\EmailTransport\Api\DeliveryNotesInterface;
+use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
 use Hryvinskyi\EmailGuard\Model\GuardMode;
 use Hryvinskyi\EmailGuard\Model\Policy;
 use Hryvinskyi\EmailGuard\Model\Strategy\StrategyPool;
-use Magento\Framework\Mail\EmailMessage;
 use Magento\Framework\Mail\EmailMessageInterface;
 use Magento\Framework\Mail\TransportInterface;
 use Psr\Log\LoggerInterface;
@@ -24,16 +24,17 @@ use Psr\Log\LoggerInterface;
  * Applies the guard's mode to every mail the store hands to its mail transport, failing closed
  *
  * Only the stored mode "off" lets a mail through untouched. A mode the guard does not know, a mode with no strategy,
- * a mail it cannot read, and any error while reading the settings or rewriting the mail hold the mail: it is noted as
- * held, the error is logged, and nothing is thrown to the sender, so a half-rewritten mail never goes out and the
- * sender's own work (an order being placed) goes on. An error of the transport itself, once the guard let the mail
- * through, reaches the sender unchanged.
+ * a mail the email transport cannot rewrite, and any error while reading the settings or rewriting the mail hold the
+ * mail: it is noted as held, the error is logged, and nothing is thrown to the sender, so a half-rewritten mail never
+ * goes out and the sender's own work (an order being placed) goes on. An error of the transport itself, once the
+ * guard let the mail through, reaches the sender unchanged.
  */
 class GuardOutgoingMail
 {
     /**
      * @param Policy $policy
      * @param StrategyPool $strategies
+     * @param MessageRewriterInterface $rewriter
      * @param DeliveryNotesInterface $notes
      * @param DeliveryNoteFactoryInterface $noteFactory
      * @param LoggerInterface $logger
@@ -41,6 +42,7 @@ class GuardOutgoingMail
     public function __construct(
         private readonly Policy $policy,
         private readonly StrategyPool $strategies,
+        private readonly MessageRewriterInterface $rewriter,
         private readonly DeliveryNotesInterface $notes,
         private readonly DeliveryNoteFactoryInterface $noteFactory,
         private readonly LoggerInterface $logger
@@ -94,7 +96,7 @@ class GuardOutgoingMail
                 return $this->hold($message, $this->couldNotApply());
             }
 
-            if (!$message instanceof EmailMessage) {
+            if (!$message instanceof EmailMessageInterface || !$this->rewriter->canRewrite($message)) {
                 $this->logger->error('The email guard could not read the email, so the email was held.');
                 return $this->hold(
                     $message,

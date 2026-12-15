@@ -14,7 +14,6 @@ use Hryvinskyi\EmailTransport\Api\Data\DeliveryOutcome;
 use Hryvinskyi\EmailTransport\Api\DeliveryNotesInterface;
 use Magento\Framework\Mail\Address;
 use Magento\Framework\Mail\AddressFactory;
-use Magento\Framework\Mail\EmailMessage;
 use Magento\Framework\Mail\EmailMessageInterface;
 use Magento\Framework\Mail\EmailMessageInterfaceFactory;
 use Magento\Framework\Mail\MimeMessageInterfaceFactory;
@@ -29,20 +28,26 @@ use PHPUnit\Framework\TestCase;
 /**
  * The guard sits on the store's mail transport: what the transport is handed is the mail as the guard rewrote it, and
  * a mail the guard holds never reaches the transport and throws nothing to the sender
+ *
+ * The mail is built by the store's own factories and read only through what every mail model of the store offers,
+ * so the test holds on whichever mail model the store runs.
  */
 class GuardOutgoingMailTest extends TestCase
 {
     /**
+     * Untyped, as every property of this test: the integration framework of older Magento releases sets each
+     * test property to null when the suite ends.
+     *
      * @var ObjectManager
      */
-    private ObjectManager $objects;
+    private $objects;
 
     /**
      * The mails the transport was handed, in order
      *
      * @var list<EmailMessageInterface>
      */
-    private array $delivered = [];
+    private $delivered = [];
 
     protected function setUp(): void
     {
@@ -64,16 +69,16 @@ class GuardOutgoingMailTest extends TestCase
         self::assertSame(
             [
                 ['qa@example.com'],
-                null,
-                null,
+                [],
+                [],
                 'jane@example.com, copy@example.com, hidden@example.com',
                 '[STAGING] Your order',
             ],
             [
                 $this->emails($sent->getTo()),
-                $sent->getCc(),
-                $sent->getBcc(),
-                $sent->getSymfonyMessage()->getHeaders()->getHeaderBody('X-Original-To'),
+                $this->emails($sent->getCc()),
+                $this->emails($sent->getBcc()),
+                $this->renderedHeaders($sent)['X-Original-To'] ?? null,
                 $sent->getSubject(),
             ]
         );
@@ -109,14 +114,32 @@ class GuardOutgoingMailTest extends TestCase
     }
 
     /**
-     * @return EmailMessage
+     * @return EmailMessageInterface
      */
-    private function onlyDelivered(): EmailMessage
+    private function onlyDelivered(): EmailMessageInterface
     {
         self::assertCount(1, $this->delivered, 'The transport was handed the mail once.');
-        self::assertInstanceOf(EmailMessage::class, $this->delivered[0]);
 
         return $this->delivered[0];
+    }
+
+    /**
+     * The headers of the mail as it is rendered for sending, decoded, by name
+     *
+     * A header that occurs more than once holds a list of its values, so a second X-Original-To fails the comparison
+     * with a single value.
+     *
+     * @param EmailMessageInterface $mail
+     * @return array<mixed>
+     */
+    private function renderedHeaders(EmailMessageInterface $mail): array
+    {
+        $block = preg_split('/\r?\n\r?\n/', $mail->toString(), 2);
+        self::assertIsArray($block);
+        $headers = iconv_mime_decode_headers($block[0], 0, 'UTF-8');
+        self::assertIsArray($headers);
+
+        return $headers;
     }
 
     /**
@@ -134,14 +157,17 @@ class GuardOutgoingMailTest extends TestCase
     }
 
     /**
+     * The emails a recipient header names; none for a header the mail does not carry, which one mail model reads as
+     * null and another as an empty list
+     *
      * @param array<Address>|null $addresses
-     * @return list<string>|null
+     * @return list<string>
      */
-    private function emails(?array $addresses): ?array
+    private function emails(?array $addresses): array
     {
-        return $addresses === null ? null : array_values(array_map(
+        return array_values(array_map(
             static fn (Address $address): string => (string) $address->getEmail(),
-            $addresses
+            $addresses ?? []
         ));
     }
 

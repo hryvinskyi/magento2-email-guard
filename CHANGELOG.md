@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-16
+
+### Changed
+- Runs on Magento 2.4.6 or later (`magento/framework` 103.0.6) and PHP 8.1 or later.
+- Rewrites each mail through the rewrite port of `hryvinskyi/magento2-email-transport` `^1.1`, so the guard works on
+  either mail library Magento builds its mail with. A mail no rewriter of that module can rewrite is held as
+  unreadable.
+- `GuardStrategyInterface::apply()` takes `Magento\Framework\Mail\EmailMessageInterface` in place of
+  `Magento\Framework\Mail\EmailMessage`. A strategy of another module must widen its parameter type.
+- A redirected mail goes to the redirect addresses in lower case, and its delivery note names them as the To header
+  holds them. A mailbox the redirect setting names more than once, in any letter case, is written to the To
+  header and named in the note once, in the order it first appears.
+
+### Removed
+- The requirement on a mail library of its own: the email transport module reads and rewrites the mail.
+
 ## [1.0.1] - 2026-12-09
 
 ### Added

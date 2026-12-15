@@ -9,27 +9,24 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\EmailGuard\Test\Unit\Plugin;
 
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\RecordingLogger;
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryNoteInterface;
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryOutcome;
+use Hryvinskyi\EmailTransport\Api\Data\RecipientHeader;
+use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
 use Hryvinskyi\EmailTransport\Model\DeliveryNotes;
 use Hryvinskyi\EmailGuard\Model\GuardSettings;
-use Hryvinskyi\EmailGuard\Model\MailboxHeaders;
 use Hryvinskyi\EmailGuard\Model\Policy;
-use Hryvinskyi\EmailGuard\Model\RecipientFilter;
-use Hryvinskyi\EmailGuard\Model\Strategy\AllowlistStrategy;
 use Hryvinskyi\EmailGuard\Model\Strategy\GuardStrategyInterface;
-use Hryvinskyi\EmailGuard\Model\Strategy\RedirectStrategy;
 use Hryvinskyi\EmailGuard\Model\Strategy\StrategyPool;
-use Hryvinskyi\EmailGuard\Model\SubjectPrefix;
 use Hryvinskyi\EmailGuard\Plugin\GuardOutgoingMail;
 use Hryvinskyi\EmailGuard\Test\Unit\BuildsMail;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryRewriter;
 use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\Mail\EmailMessage;
 use Magento\Framework\Mail\EmailMessageInterface;
 use Magento\Framework\Mail\TransportInterface;
 use Magento\Framework\Validator\EmailAddress;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
 
 /**
  * The guard fails closed: only the stored mode "off" lets a mail through untouched. Whatever keeps the guard from
@@ -50,9 +47,16 @@ class GuardOutgoingMailTest extends TestCase
     private DeliveryNotes $notes;
 
     /**
-     * @var AbstractLogger&object{records: list<array{string, string}>}
+     * @var RecordingLogger
      */
-    private AbstractLogger $logger;
+    private RecordingLogger $logger;
+
+    /**
+     * Rewrites the mails of the test, for the guard and its strategies
+     *
+     * @var InMemoryRewriter
+     */
+    private InMemoryRewriter $rewriter;
 
     /**
      * Whether the transport was asked to send the mail
@@ -65,6 +69,7 @@ class GuardOutgoingMailTest extends TestCase
     {
         $this->notes = $this->deliveryNotes();
         $this->logger = $this->recordingLogger();
+        $this->rewriter = new InMemoryRewriter();
     }
 
     public function testTheModeOffSendsTheMailUntouchedAndLeavesNoNote(): void
@@ -74,7 +79,7 @@ class GuardOutgoingMailTest extends TestCase
         $this->send($this->guard(['email_guard/general/mode' => 'off']), $mail);
 
         self::assertTrue($this->proceeded, 'The mail is sent.');
-        self::assertSame(['jane@example.com'], $this->header($mail, 'To'));
+        self::assertSame(['jane@example.com'], $mail->recipients('To'));
         self::assertSame([], $this->notes->of($mail));
     }
 
@@ -97,14 +102,14 @@ class GuardOutgoingMailTest extends TestCase
         $this->send($this->guard(['email_guard/general/mode' => 'redriect']), $mail);
 
         $this->assertHeld($mail, self::COULD_NOT_APPLY);
-        self::assertSame(['jane@example.com'], $this->header($mail, 'To'), 'The mail is left as it was.');
+        self::assertSame(['jane@example.com'], $mail->recipients('To'), 'The mail is left as it was.');
         $this->assertErrorLogged();
     }
 
     public function testAMailIsHeldWhenNoStrategyServesTheStoredMode(): void
     {
         $mail = $this->mail(['jane@example.com']);
-        $strategies = new StrategyPool(['redirect' => $this->redirectStrategy()]);
+        $strategies = new StrategyPool(['redirect' => $this->redirectStrategy($this->rewriter, $this->logger)]);
 
         $this->send($this->guard(['email_guard/general/mode' => 'allowlist'], $strategies), $mail);
 
@@ -115,10 +120,14 @@ class GuardOutgoingMailTest extends TestCase
     public function testAMailIsHeldWhenItsRewritingFailsHalfway(): void
     {
         $mail = $this->mail(['jane@example.com']);
-        $halfway = new class implements GuardStrategyInterface {
-            public function apply(EmailMessage $message, GuardSettings $settings): ?DeliveryNoteInterface
+        $halfway = new class ($this->rewriter) implements GuardStrategyInterface {
+            public function __construct(private readonly MessageRewriterInterface $rewriter)
             {
-                $message->getSymfonyMessage()->getHeaders()->remove('To');
+            }
+
+            public function apply(EmailMessageInterface $message, GuardSettings $settings): ?DeliveryNoteInterface
+            {
+                $this->rewriter->replaceRecipients($message, RecipientHeader::To, []);
                 throw new \RuntimeException('The header could not be written.');
             }
 
@@ -157,9 +166,10 @@ class GuardOutgoingMailTest extends TestCase
         );
     }
 
-    public function testAMailOfAnotherKindThanMagentosOwnIsHeldAsUnreadable(): void
+    public function testAMailTheRewriterCannotRewriteIsHeldAsUnreadableAndLeftAsItWas(): void
     {
-        $mail = $this->createMock(EmailMessageInterface::class);
+        $mail = $this->mail(['jane@example.com']);
+        $this->rewriter = new InMemoryRewriter(false);
 
         $this->send($this->guard([
             'email_guard/general/mode' => 'redirect',
@@ -167,6 +177,7 @@ class GuardOutgoingMailTest extends TestCase
         ]), $mail);
 
         $this->assertHeld($mail, self::COULD_NOT_READ);
+        self::assertSame(['jane@example.com'], $mail->recipients('To'), 'The mail is left as it was.');
         $this->assertErrorLogged();
     }
 
@@ -239,6 +250,7 @@ class GuardOutgoingMailTest extends TestCase
         return new GuardOutgoingMail(
             $this->policy($config),
             $strategies,
+            $this->rewriter,
             $this->notes,
             $this->noteFactory(),
             $this->logger
@@ -246,30 +258,16 @@ class GuardOutgoingMailTest extends TestCase
     }
 
     /**
-     * The guard's own strategies for its modes
+     * The guard's own strategies for its modes, rewriting through the test's rewriter
      *
      * @return StrategyPool
      */
     private function strategies(): StrategyPool
     {
         return new StrategyPool([
-            'redirect' => $this->redirectStrategy(),
-            'allowlist' => new AllowlistStrategy(
-                new MailboxHeaders(),
-                new SubjectPrefix(),
-                new RecipientFilter(),
-                $this->noteFactory(),
-                $this->logger
-            ),
+            'redirect' => $this->redirectStrategy($this->rewriter, $this->logger),
+            'allowlist' => $this->allowlistStrategy($this->rewriter, $this->logger),
         ]);
-    }
-
-    /**
-     * @return RedirectStrategy
-     */
-    private function redirectStrategy(): RedirectStrategy
-    {
-        return new RedirectStrategy(new MailboxHeaders(), new SubjectPrefix(), $this->noteFactory(), $this->logger);
     }
 
     /**

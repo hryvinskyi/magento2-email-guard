@@ -35,6 +35,9 @@ class RecipientFilterTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider recipients
+     */
     #[DataProvider('recipients')]
     public function testARecipientIsAllowedOnlyByItsListedAddressOrItsExactListedDomain(
         string $email,

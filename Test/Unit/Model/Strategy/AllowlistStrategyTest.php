@@ -9,30 +9,29 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\EmailGuard\Test\Unit\Model\Strategy;
 
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\RecordingLogger;
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryOutcome;
 use Hryvinskyi\EmailGuard\Model\GuardMode;
 use Hryvinskyi\EmailGuard\Model\GuardSettings;
-use Hryvinskyi\EmailGuard\Model\MailboxHeaders;
-use Hryvinskyi\EmailGuard\Model\RecipientFilter;
 use Hryvinskyi\EmailGuard\Model\Strategy\AllowlistStrategy;
-use Hryvinskyi\EmailGuard\Model\SubjectPrefix;
 use Hryvinskyi\EmailGuard\Test\Unit\BuildsMail;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryRewriter;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
 
 /**
  * Recipients outside the allowed list are taken off every recipient header, and a header left naming nobody is taken
  * off the mail; a mail whose recipients are all allowed goes out without a note. A line of the list that is neither a
- * domain nor an address is logged with every mail and counted, never printed, in what the admin is told.
+ * domain nor an address is logged with every mail and counted, never printed, in what the admin is told. The note
+ * names the recipients that were kept as the mail spelled them.
  */
 class AllowlistStrategyTest extends TestCase
 {
     use BuildsMail;
 
     /**
-     * @var AbstractLogger&object{records: list<array{string, string}>}
+     * @var RecordingLogger
      */
-    private AbstractLogger $logger;
+    private RecordingLogger $logger;
 
     protected function setUp(): void
     {
@@ -47,13 +46,21 @@ class AllowlistStrategyTest extends TestCase
 
         self::assertSame(
             [['a@example.com'], null, ['d@example.com']],
-            [$this->header($mail, 'To'), $this->header($mail, 'Cc'), $this->header($mail, 'Bcc')]
+            [$mail->recipients('To'), $mail->recipients('Cc'), $mail->recipients('Bcc')]
         );
         self::assertNotNull($note);
         self::assertSame(
             [DeliveryOutcome::Redirected, ['a@example.com', 'd@example.com']],
             [$note->getOutcome(), $note->getDeliveredTo()]
         );
+    }
+
+    public function testTheNoteNamesTheKeptRecipientAsTheMailSpelledIt(): void
+    {
+        $note = $this->strategy()->apply($this->mail(['Jane@Example.com', 'b@other.test']), $this->settings());
+
+        self::assertNotNull($note);
+        self::assertSame(['Jane@Example.com'], $note->getDeliveredTo());
     }
 
     public function testAMailWhoseRecipientsAreAllAllowedIsLeftWithoutANote(): void
@@ -65,7 +72,7 @@ class AllowlistStrategyTest extends TestCase
         self::assertNull($note);
         self::assertSame(
             [['a@example.com'], ['c@example.com']],
-            [$this->header($mail, 'To'), $this->header($mail, 'Cc')]
+            [$mail->recipients('To'), $mail->recipients('Cc')]
         );
     }
 
@@ -122,12 +129,6 @@ class AllowlistStrategyTest extends TestCase
      */
     private function strategy(): AllowlistStrategy
     {
-        return new AllowlistStrategy(
-            new MailboxHeaders(),
-            new SubjectPrefix(),
-            new RecipientFilter(),
-            $this->noteFactory(),
-            $this->logger
-        );
+        return $this->allowlistStrategy(new InMemoryRewriter(), $this->logger);
     }
 }

@@ -65,7 +65,9 @@ class GuardIsOn implements MessageInterface
             ? __('Email guard is on: %1.', __('it cannot apply its settings, so no email is sent'))
             : __('Email guard is on: %1.', $strategy->describe($this->policy->settings($mode)));
 
-        return $this->escaper->escapeHtml((string) $text);
+        // Without escaping single quotes this escapes as escapeHtml() does a string, and it is declared to return a
+        // string on every Magento release, where escapeHtml() may also be declared to return an array.
+        return $this->escaper->escapeHtmlAttr((string) $text, false);
     }
 
     /**

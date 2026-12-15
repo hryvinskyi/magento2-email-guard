@@ -9,15 +9,11 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\EmailGuard\Test\Unit\Model\System\Message;
 
-use Hryvinskyi\EmailGuard\Model\MailboxHeaders;
 use Hryvinskyi\EmailGuard\Model\Policy;
-use Hryvinskyi\EmailGuard\Model\RecipientFilter;
-use Hryvinskyi\EmailGuard\Model\Strategy\AllowlistStrategy;
-use Hryvinskyi\EmailGuard\Model\Strategy\RedirectStrategy;
 use Hryvinskyi\EmailGuard\Model\Strategy\StrategyPool;
-use Hryvinskyi\EmailGuard\Model\SubjectPrefix;
 use Hryvinskyi\EmailGuard\Model\System\Message\GuardIsOn;
 use Hryvinskyi\EmailGuard\Test\Unit\BuildsMail;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryRewriter;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Escaper;
 use Magento\Framework\Validator\EmailAddress;
@@ -54,6 +50,7 @@ class GuardIsOnTest extends TestCase
     /**
      * @param array<string, string> $stored
      * @param string $text
+     * @dataProvider settingsThatHoldEveryMail
      */
     #[DataProvider('settingsThatHoldEveryMail')]
     public function testTheMessageSaysNoEmailIsSentWhileTheGuardHoldsEveryMail(array $stored, string $text): void
@@ -90,19 +87,8 @@ class GuardIsOnTest extends TestCase
         return new GuardIsOn(
             new Policy($config, new EmailAddress(), $this->settingsFactory()),
             new StrategyPool([
-                'redirect' => new RedirectStrategy(
-                    new MailboxHeaders(),
-                    new SubjectPrefix(),
-                    $this->noteFactory(),
-                    new NullLogger()
-                ),
-                'allowlist' => new AllowlistStrategy(
-                    new MailboxHeaders(),
-                    new SubjectPrefix(),
-                    new RecipientFilter(),
-                    $this->noteFactory(),
-                    new NullLogger()
-                ),
+                'redirect' => $this->redirectStrategy(new InMemoryRewriter(), new NullLogger()),
+                'allowlist' => $this->allowlistStrategy(new InMemoryRewriter(), new NullLogger()),
             ]),
             new Escaper()
         );

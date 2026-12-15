@@ -11,7 +11,7 @@ namespace Hryvinskyi\EmailGuard\Model\Strategy;
 
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryNoteInterface;
 use Hryvinskyi\EmailGuard\Model\GuardSettings;
-use Magento\Framework\Mail\EmailMessage;
+use Magento\Framework\Mail\EmailMessageInterface;
 
 /**
  * What the guard does to a mail in one mode
@@ -25,11 +25,11 @@ interface GuardStrategyInterface
     /**
      * Apply the mode to the mail
      *
-     * @param EmailMessage $message
+     * @param EmailMessageInterface $message
      * @param GuardSettings $settings
      * @return DeliveryNoteInterface|null
      */
-    public function apply(EmailMessage $message, GuardSettings $settings): ?DeliveryNoteInterface;
+    public function apply(EmailMessageInterface $message, GuardSettings $settings): ?DeliveryNoteInterface;
 
     /**
      * Where mail goes in this mode, as the end of the sentence "Email guard is on: …", already translated

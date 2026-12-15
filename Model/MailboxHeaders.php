@@ -9,45 +9,90 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\EmailGuard\Model;
 
-use Symfony\Component\Mime\Address;
-use Symfony\Component\Mime\Header\Headers;
-use Symfony\Component\Mime\Header\MailboxListHeader;
+use Hryvinskyi\EmailTransport\Api\Data\MailAddressInterface;
+use Hryvinskyi\EmailTransport\Api\Data\MailAddressInterfaceFactory;
+use Hryvinskyi\EmailTransport\Api\Data\RecipientHeader;
+use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
+use Hryvinskyi\EmailTransport\Exception\UnsupportedMessageException;
+use Magento\Framework\Mail\Address;
+use Magento\Framework\Mail\EmailMessageInterface;
 
 /**
- * Reads and rewrites the address lists of a mail's headers in place
+ * Reads the recipients a mail names under one header, and rewrites that header on the mail in place
  *
  * The mail transport reads the recipients from the To, Cc and Bcc headers when it sends, so rewriting them on the
- * mail it was handed is what changes who receives it.
+ * mail it was handed is what changes who receives it. A header entry that is not an address, or whose address is
+ * empty once trimmed, names nobody and is left out.
  */
 class MailboxHeaders
 {
     /**
-     * The addresses the header names; none when the mail has no such header
-     *
-     * @param Headers $headers
-     * @param string $name
-     * @return list<Address>
+     * @param MailAddressInterfaceFactory $addressFactory
+     * @param MessageRewriterInterface $rewriter
      */
-    public function addresses(Headers $headers, string $name): array
-    {
-        $header = $headers->get($name);
+    public function __construct(
+        private readonly MailAddressInterfaceFactory $addressFactory,
+        private readonly MessageRewriterInterface $rewriter
+    ) {
+    }
 
-        return $header instanceof MailboxListHeader ? array_values($header->getAddresses()) : [];
+    /**
+     * The mailboxes the header names, in order; none when the mail has no such header
+     *
+     * Each mailbox pairs the address in the spelling it is compared by with the email trimmed and spelled as the mail
+     * spells it, both taken from the same header entry.
+     *
+     * @param EmailMessageInterface $message
+     * @param RecipientHeader $header
+     * @return list<array{address: MailAddressInterface, spelling: string}>
+     */
+    public function mailboxes(EmailMessageInterface $message, RecipientHeader $header): array
+    {
+        $mailboxes = [];
+        foreach ($this->read($message, $header) ?? [] as $entry) {
+            if (!$entry instanceof Address) {
+                continue;
+            }
+            $spelling = trim((string) $entry->getEmail());
+            if ($spelling === '') {
+                continue;
+            }
+            $mailboxes[] = [
+                'address' => $this->addressFactory->create(['email' => $spelling, 'name' => $entry->getName()]),
+                'spelling' => $spelling,
+            ];
+        }
+
+        return $mailboxes;
     }
 
     /**
      * Put the given addresses in the header in place of the ones it named; no address takes the header off the mail
      *
-     * @param Headers $headers
-     * @param string $name
-     * @param list<Address|string> $addresses
+     * @param EmailMessageInterface $message
+     * @param RecipientHeader $header
+     * @param list<MailAddressInterface> $addresses
      * @return void
+     * @throws UnsupportedMessageException When the mail cannot be rewritten
      */
-    public function replace(Headers $headers, string $name, array $addresses): void
+    public function replace(EmailMessageInterface $message, RecipientHeader $header, array $addresses): void
     {
-        $headers->remove($name);
-        if ($addresses !== []) {
-            $headers->addMailboxListHeader($name, $addresses);
-        }
+        $this->rewriter->replaceRecipients($message, $header, $addresses);
+    }
+
+    /**
+     * The entries of one recipient header, as the mail's getter of that header returns them
+     *
+     * @param EmailMessageInterface $message
+     * @param RecipientHeader $header
+     * @return array<mixed>|null
+     */
+    private function read(EmailMessageInterface $message, RecipientHeader $header): ?array
+    {
+        return match ($header) {
+            RecipientHeader::To => $message->getTo(),
+            RecipientHeader::Cc => $message->getCc(),
+            RecipientHeader::Bcc => $message->getBcc(),
+        };
     }
 }

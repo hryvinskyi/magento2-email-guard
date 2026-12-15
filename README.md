@@ -4,18 +4,18 @@ Keeps the mail of a test or staging store away from real people. Every mail the 
 order and account mail, admin mail, mail sent from cron and from the command line — goes through the guard first.
 
 ## Requirements
-- Magento Open Source or Adobe Commerce 2.4.8 or later (`magento/framework` 103.0.8, the first release whose mail is
-  built on Symfony Mime).
-- PHP 8.3, 8.4 or 8.5.
-- `hryvinskyi/magento2-email-transport` `^1.0`, which carries the notes the guard leaves on each mail it changes
-  or holds.
+- Magento Open Source or Adobe Commerce 2.4.6 or later (`magento/framework` 103.0.6), on either of the mail libraries
+  those releases build their mail with.
+- PHP 8.1 or later.
+- `hryvinskyi/magento2-email-transport` `^1.1`, which rewrites the recipients and the subject of each mail for the
+  guard and carries the notes the guard leaves on each mail it changes or holds.
 - `hryvinskyi/magento2-base` `^2.3 || ^3.0`, which adds the **Hryvinskyi Extensions** tab the settings are on.
 
 ## Installation
 Run from the Magento root.
 
 ```
-composer require hryvinskyi/magento2-email-guard:"^1.0"
+composer require hryvinskyi/magento2-email-guard:"^1.1"
 bin/magento module:enable Hryvinskyi_Base Hryvinskyi_EmailTransport Hryvinskyi_EmailGuard
 bin/magento setup:upgrade
 bin/magento setup:di:compile  # production mode only
@@ -58,7 +58,7 @@ Only the mode `off` lets a mail through untouched. When the guard cannot apply i
 
 - the stored mode is not one of the three values (a typo locked from the command line);
 - the mode has no strategy;
-- the mail is not one Magento built (it has no Symfony message to rewrite);
+- the mail is one no rewriter of the email transport module can rewrite;
 - reading the settings or rewriting the mail fails.
 
 The error goes to `var/log/system.log`, or with its trace to `var/log/exception.log` when reading the settings or

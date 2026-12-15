@@ -10,9 +10,10 @@ declare(strict_types=1);
 namespace Hryvinskyi\EmailGuard\Test\Unit\Model;
 
 use Hryvinskyi\EmailGuard\Model\SubjectPrefix;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryMail;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryRewriter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Mime\Header\Headers;
 
 /**
  * A subject gets the prefix once: a subject that already starts with it is left alone, a mail without a subject gets
@@ -37,16 +38,16 @@ class SubjectPrefixTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider subjects
+     */
     #[DataProvider('subjects')]
     public function testTheSubjectStartsWithThePrefixOnce(?string $subject, string $prefix, ?string $expected): void
     {
-        $headers = new Headers();
-        if ($subject !== null) {
-            $headers->addTextHeader('Subject', $subject);
-        }
+        $mail = new InMemoryMail([], $subject);
 
-        (new SubjectPrefix())->apply($headers, $prefix);
+        (new SubjectPrefix(new InMemoryRewriter()))->apply($mail, $prefix);
 
-        self::assertSame($expected, $headers->getHeaderBody('Subject'));
+        self::assertSame($expected, $mail->getSubject());
     }
 }

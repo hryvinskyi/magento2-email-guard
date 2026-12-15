@@ -50,14 +50,11 @@ if (is_dir($generated)) {
     $loader->add('', [$generated]);
 }
 
-// A factory or proxy that generated/code does not hold (an installation that was never compiled, or a module run
+// A factory that generated/code does not hold (an installation that was never compiled, or a module run
 // standalone) is generated on demand into a temporary directory, as Magento's own unit test framework does.
 if (class_exists(\Magento\Framework\TestFramework\Unit\Autoloader\GeneratedClassesAutoloader::class)) {
     $generatedCodeAutoloader = new \Magento\Framework\TestFramework\Unit\Autoloader\GeneratedClassesAutoloader(
-        [
-            new \Magento\Framework\TestFramework\Unit\Autoloader\FactoryGenerator(),
-            new \Magento\Framework\TestFramework\Unit\Autoloader\ProxyGenerator(),
-        ],
+        [new \Magento\Framework\TestFramework\Unit\Autoloader\FactoryGenerator()],
         new \Magento\Framework\Code\Generator\Io(
             new \Magento\Framework\Filesystem\Driver\File(),
             sys_get_temp_dir() . '/hryvinskyi-email-guard-unit-generated'

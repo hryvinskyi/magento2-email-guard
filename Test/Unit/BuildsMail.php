@@ -11,27 +11,30 @@ namespace Hryvinskyi\EmailGuard\Test\Unit;
 
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryNoteInterface;
 use Hryvinskyi\EmailTransport\Api\Data\DeliveryOutcome;
+use Hryvinskyi\EmailTransport\Api\Data\MailAddressInterface;
+use Hryvinskyi\EmailTransport\Api\Data\MailAddressInterfaceFactory;
 use Hryvinskyi\EmailTransport\Api\DeliveryNoteFactoryInterface;
+use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
 use Hryvinskyi\EmailTransport\Model\Data\DeliveryNote;
+use Hryvinskyi\EmailTransport\Model\Data\MailAddress;
 use Hryvinskyi\EmailTransport\Model\DeliveryNotes;
 use Hryvinskyi\EmailGuard\Model\GuardSettings;
 use Hryvinskyi\EmailGuard\Model\GuardSettingsFactory;
-use Hryvinskyi\EmailGuard\Test\Unit\Fixture\MessageBody;
+use Hryvinskyi\EmailGuard\Model\MailboxHeaders;
+use Hryvinskyi\EmailGuard\Model\RecipientFilter;
+use Hryvinskyi\EmailGuard\Model\Strategy\AllowlistStrategy;
+use Hryvinskyi\EmailGuard\Model\Strategy\RedirectStrategy;
+use Hryvinskyi\EmailGuard\Model\SubjectPrefix;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\InMemoryMail;
+use Hryvinskyi\EmailGuard\Test\Unit\Fixture\RecordingLogger;
 use Magento\Framework\Mail\Address;
-use Magento\Framework\Mail\AddressFactory;
-use Magento\Framework\Mail\EmailMessage;
 use Magento\Framework\Mail\EmailMessageInterface;
-use Magento\Framework\Mail\MimeMessageInterfaceFactory;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
-use Psr\Log\NullLogger;
-use Symfony\Component\Mime\Address as SymfonyAddress;
-use Symfony\Component\Mime\Header\MailboxListHeader;
-use Symfony\Component\Mime\Message;
-use Symfony\Component\Mime\Part\TextPart;
+use Psr\Log\LoggerInterface;
 
 /**
- * Magento's mail as a sender builds it, the kernel's notes, and a logger that keeps what it was told
+ * A mail held in memory, the guard's strategies over a rewriter of it, the kernel's notes, and a logger that keeps
+ * what it was told
  *
  * @mixin TestCase
  */
@@ -44,19 +47,13 @@ trait BuildsMail
      * @param list<string> $cc
      * @param list<string> $bcc
      * @param string $subject
-     * @return EmailMessage
+     * @return InMemoryMail
      */
-    private function mail(array $to, array $cc = [], array $bcc = [], string $subject = 'Your order'): EmailMessage
+    private function mail(array $to, array $cc = [], array $bcc = [], string $subject = 'Your order'): InMemoryMail
     {
-        return new EmailMessage(
-            new MessageBody(new Message(null, new TextPart('<p>Your order</p>', 'utf-8', 'html'))),
-            $this->addresses($to),
-            $this->createMock(MimeMessageInterfaceFactory::class),
-            $this->createMock(AddressFactory::class),
-            cc: $cc === [] ? null : $this->addresses($cc),
-            bcc: $bcc === [] ? null : $this->addresses($bcc),
-            subject: $subject,
-            logger: new NullLogger()
+        return new InMemoryMail(
+            ['To' => $this->addresses($to), 'Cc' => $this->addresses($cc), 'Bcc' => $this->addresses($bcc)],
+            $subject === '' ? null : $subject
         );
     }
 
@@ -67,6 +64,63 @@ trait BuildsMail
     private function addresses(array $emails): array
     {
         return array_map(static fn (string $email): Address => new Address($email, null), $emails);
+    }
+
+    /**
+     * The guard's redirect strategy, rewriting through the given rewriter
+     *
+     * @param MessageRewriterInterface $rewriter
+     * @param LoggerInterface $logger
+     * @return RedirectStrategy
+     */
+    private function redirectStrategy(MessageRewriterInterface $rewriter, LoggerInterface $logger): RedirectStrategy
+    {
+        return new RedirectStrategy(
+            new MailboxHeaders($this->addressFactory(), $rewriter),
+            new SubjectPrefix($rewriter),
+            $rewriter,
+            $this->addressFactory(),
+            $this->noteFactory(),
+            $logger
+        );
+    }
+
+    /**
+     * The guard's allowlist strategy, rewriting through the given rewriter
+     *
+     * @param MessageRewriterInterface $rewriter
+     * @param LoggerInterface $logger
+     * @return AllowlistStrategy
+     */
+    private function allowlistStrategy(MessageRewriterInterface $rewriter, LoggerInterface $logger): AllowlistStrategy
+    {
+        return new AllowlistStrategy(
+            new MailboxHeaders($this->addressFactory(), $rewriter),
+            new SubjectPrefix($rewriter),
+            new RecipientFilter(),
+            $this->noteFactory(),
+            $logger
+        );
+    }
+
+    /**
+     * The email transport's address factory, creating the addresses it is asked for
+     *
+     * @return MailAddressInterfaceFactory
+     */
+    private function addressFactory(): MailAddressInterfaceFactory
+    {
+        $factory = $this->createMock(MailAddressInterfaceFactory::class);
+        $factory->method('create')->willReturnCallback(
+            static function (array $data): MailAddressInterface {
+                $email = $data['email'] ?? '';
+                $name = $data['name'] ?? null;
+
+                return new MailAddress(is_string($email) ? $email : '', is_string($name) ? $name : null);
+            }
+        );
+
+        return $factory;
     }
 
     /**
@@ -99,27 +153,6 @@ trait BuildsMail
     }
 
     /**
-     * The addresses the mail's header names, in order; null when the mail has no such header
-     *
-     * @param EmailMessage $mail
-     * @param string $name
-     * @return list<string>|null
-     */
-    private function header(EmailMessage $mail, string $name): ?array
-    {
-        $header = $mail->getSymfonyMessage()->getHeaders()->get($name);
-        if ($header === null) {
-            return null;
-        }
-        self::assertInstanceOf(MailboxListHeader::class, $header);
-
-        return array_values(array_map(
-            static fn (SymfonyAddress $address): string => $address->getAddress(),
-            $header->getAddresses()
-        ));
-    }
-
-    /**
      * The kernel's notes, created as the kernel creates them
      *
      * @return DeliveryNoteFactoryInterface
@@ -142,26 +175,10 @@ trait BuildsMail
     /**
      * A logger that keeps the level and the message of every record
      *
-     * @return AbstractLogger&object{records: list<array{string, string}>}
+     * @return RecordingLogger
      */
-    private function recordingLogger(): AbstractLogger
+    private function recordingLogger(): RecordingLogger
     {
-        return new class extends AbstractLogger {
-            /**
-             * @var list<array{string, string}>
-             */
-            public array $records = [];
-
-            /**
-             * @param mixed $level
-             * @param string|\Stringable $message
-             * @param array<mixed> $context
-             * @return void
-             */
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->records[] = [is_string($level) ? $level : '', (string) $message];
-            }
-        };
+        return new RecordingLogger();
     }
 }

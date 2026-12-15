@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace Hryvinskyi\EmailGuard\Model;
 
-use Symfony\Component\Mime\Header\Headers;
+use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
+use Hryvinskyi\EmailTransport\Exception\UnsupportedMessageException;
+use Magento\Framework\Mail\EmailMessageInterface;
 
 /**
  * Marks a mail's subject with the guard's prefix, once
@@ -20,24 +22,32 @@ use Symfony\Component\Mime\Header\Headers;
 class SubjectPrefix
 {
     /**
+     * @param MessageRewriterInterface $rewriter
+     */
+    public function __construct(private readonly MessageRewriterInterface $rewriter)
+    {
+    }
+
+    /**
      * Put the prefix before the mail's subject
      *
-     * @param Headers $headers
+     * @param EmailMessageInterface $message
      * @param string $prefix Empty for none
      * @return void
+     * @throws UnsupportedMessageException When the mail cannot be rewritten
      */
-    public function apply(Headers $headers, string $prefix): void
+    public function apply(EmailMessageInterface $message, string $prefix): void
     {
         if ($prefix === '') {
             return;
         }
 
-        $subject = $headers->getHeaderBody('Subject');
+        $subject = $message->getSubject();
         $subject = is_string($subject) ? $subject : '';
         if (str_starts_with($subject, $prefix)) {
             return;
         }
 
-        $headers->setHeaderBody('Text', 'Subject', trim($prefix . ' ' . $subject));
+        $this->rewriter->replaceSubject($message, trim($prefix . ' ' . $subject));
     }
 }
