@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace Hryvinskyi\EmailGuard\Test\Unit\Fixture;
 
 use Hryvinskyi\EmailTransport\Api\Data\MailAddressInterface;
-use Hryvinskyi\EmailTransport\Api\Data\MailAttachmentInterface;
 use Hryvinskyi\EmailTransport\Api\Data\MailBodyInterface;
 use Hryvinskyi\EmailTransport\Api\Data\RecipientHeader;
 use Hryvinskyi\EmailTransport\Api\MessageRewriterInterface;
@@ -22,17 +21,10 @@ use Magento\Framework\Mail\EmailMessageInterface;
  * Rewrites a mail held in memory, as the email transport's rewriter rewrites a mail it knows how to
  *
  * A rewriter built not to rewrite answers that it cannot, and refuses every write, as the transport's rewriter does
- * for a mail no adapter of it knows. A body write is recorded, not applied: the guard never writes a body.
+ * for a mail no adapter of it knows. A body write changes nothing: the guard never writes a body.
  */
 class InMemoryRewriter implements MessageRewriterInterface
 {
-    /**
-     * Each body write, in order: the body and its files
-     *
-     * @var list<array{MailBodyInterface, list<MailAttachmentInterface>}>
-     */
-    private array $bodyWrites = [];
-
     /**
      * @param bool $rewrites Whether it can rewrite a mail held in memory
      */
@@ -87,17 +79,6 @@ class InMemoryRewriter implements MessageRewriterInterface
     public function replaceBody(EmailMessageInterface $message, MailBodyInterface $body, array $files): void
     {
         $this->mailOf($message);
-        $this->bodyWrites[] = [$body, $files];
-    }
-
-    /**
-     * Each body write this rewriter was asked for, in order
-     *
-     * @return list<array{MailBodyInterface, list<MailAttachmentInterface>}>
-     */
-    public function bodyWrites(): array
-    {
-        return $this->bodyWrites;
     }
 
     /**
